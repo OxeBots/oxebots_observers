@@ -208,8 +208,9 @@ void GameObserverNode::vision_callback(const ssl_league_msgs::msg::VisionWrapper
       const auto & r = *cand.robot;
 
       // Se OUTRA câmera (overlap) reportou este mesmo robô dentro da janela multi-câmera com
-      // confiança estritamente maior, preserva a pose de maior confiança sem estender a janela.
-      // Se for a MESMA câmera em um novo frame, sempre atualiza para nunca congelar a pose.
+      // confiança estritamente maior, preserva a pose de maior confiança mas renova o timestamp
+      // de visibilidade (stamp e last_seen) para não envelhecer pose_age_ms em zona de overlap.
+      // Se for a MESMA câmera em um novo frame, sempre atualiza a pose completa.
       auto seen_it = last_seen_map.find(id);
       auto dest_it = dest.find(id);
       auto cam_it = last_cam_map.find(id);
@@ -218,6 +219,9 @@ void GameObserverNode::vision_callback(const ssl_league_msgs::msg::VisionWrapper
         const bool different_camera = (cam_it->second != cand.camera_id);
         if (different_camera && age_ms >= 0.0 && age_ms <= multi_camera_window_ms_ &&
             dest_it->second.confidence > r.confidence) {
+          dest_it->second.stamp = now_time;
+          seen_it->second = now_time;
+          has_robot_update_ = true;
           continue;
         }
       }
@@ -247,6 +251,7 @@ void GameObserverNode::vision_callback(const ssl_league_msgs::msg::VisionWrapper
       dest[id] = data;
       last_seen_map[id] = now_time;
       last_cam_map[id] = cand.camera_id;
+      has_robot_update_ = true;
     }
   };
 
@@ -278,6 +283,10 @@ void GameObserverNode::vision_callback(const ssl_league_msgs::msg::VisionWrapper
       ball_data.stamp = now_time;
       last_ball_seen_time_ = now_time;
       last_ball_camera_id_ = best_ball_camera_id;
+      is_ball_present = true;
+    } else {
+      ball_data.stamp = now_time;
+      last_ball_seen_time_ = now_time;
       is_ball_present = true;
     }
   }
@@ -366,17 +375,20 @@ void GameObserverNode::validate_data() {
   const rclcpp::Time now_time = this->now();
   prune_expired_data(now_time);
 
-  // Publica sincronizado com a câmera que vê a bola (60 Hz em campo com 4 câmeras).
-  // Se a bola não é vista há >= 35 ms (ou nunca foi vista), faz fallback publicando a no
-  // máximo ~60 Hz (>= 15 ms entre publicações) para não inundar Kalman, estratégia e D* a 240 Hz.
+  // Publica imediatamente quando a câmera vê a bola, ou quando qualquer câmera atualiza robôs
+  // respeitando um intervalo mínimo (~10 ms) para coalescer pacotes quase simultâneos das 4 câmeras
+  // sem reter poses de robôs que estão em quadrantes distantes da bola.
   bool should_publish = is_ball_present;
   if (!should_publish) {
-    const bool ball_recently_seen = last_ball_seen_time_.has_value() &&
-      ((now_time - *last_ball_seen_time_).seconds() * 1000.0 < 35.0);
-    if (!ball_recently_seen) {
-      const bool publish_interval_elapsed = !last_publish_time_.has_value() ||
-        ((now_time - *last_publish_time_).seconds() * 1000.0 >= 15.0);
-      if (publish_interval_elapsed) {
+    const double since_last_pub_ms = last_publish_time_.has_value()
+      ? (now_time - *last_publish_time_).seconds() * 1000.0
+      : 1e9;
+    if (has_robot_update_ && since_last_pub_ms >= 10.0) {
+      should_publish = true;
+    } else {
+      const bool ball_recently_seen = last_ball_seen_time_.has_value() &&
+        ((now_time - *last_ball_seen_time_).seconds() * 1000.0 < 35.0);
+      if (!ball_recently_seen && since_last_pub_ms >= 15.0) {
         should_publish = true;
       }
     }
@@ -388,6 +400,7 @@ void GameObserverNode::validate_data() {
     if (last_geometry_data_.has_value()) {
       publish_occupancy_grid_map();
     }
+    has_robot_update_ = false;
   }
   is_ball_present = false;
 }

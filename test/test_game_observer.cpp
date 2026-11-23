@@ -186,7 +186,39 @@ TEST_F(GameObserverTest, ExpiresUnseenRobotsAfterTimeout) {
   EXPECT_EQ(gd.robots.allies[0].id, 0u);
 }
 
+TEST_F(GameObserverTest, PublishesRobotUpdatesFromOtherCamerasEvenWhenBallRecentlySeen) {
+  // Câmera 0 vê a bola e o robô 0
+  ssl_league_msgs::msg::VisionWrapper w_cam0;
+  ssl_league_msgs::msg::VisionDetectionFrame f0;
+  f0.camera_id = 0;
+  f0.robots_yellow.push_back(makeRobot(0, -2.0f, 0.0f, 0.95f));
+  f0.balls.push_back(makeBall(-1.5f, 0.0f, 0.95f));
+  w_cam0.detection.push_back(f0);
+
+  vision_pub_->publish(w_cam0);
+  spinFor(std::chrono::milliseconds(15));
+  ASSERT_FALSE(received_msgs_.empty());
+  EXPECT_EQ(received_msgs_.back().robots.allies.size(), 1u);
+
+  // 12 ms depois (< 35 ms!), Câmera 1 vê os robôs 1 e 2 no outro lado do campo, sem ver a bola.
+  // O GameObserver DEVE publicar /game_data com os robôs 1 e 2 imediatamente, sem esperar 35 ms.
+  ssl_league_msgs::msg::VisionWrapper w_cam1;
+  ssl_league_msgs::msg::VisionDetectionFrame f1;
+  f1.camera_id = 1;
+  f1.robots_yellow.push_back(makeRobot(1, 1.0f, 0.5f, 0.95f));
+  f1.robots_yellow.push_back(makeRobot(2, 1.2f, -0.5f, 0.95f));
+  w_cam1.detection.push_back(f1);
+
+  const size_t count_before = received_msgs_.size();
+  vision_pub_->publish(w_cam1);
+  spinFor(std::chrono::milliseconds(15));
+
+  EXPECT_GT(received_msgs_.size(), count_before);
+  EXPECT_EQ(received_msgs_.back().robots.allies.size(), 3u);
+}
+
 TEST_F(GameObserverTest, SameCameraDecreasingConfidenceStillUpdatesPoseAndBall) {
+
   // Frame 1 da câmera 0 com alta confiança (0.98)
   ssl_league_msgs::msg::VisionWrapper w1;
   ssl_league_msgs::msg::VisionDetectionFrame f1;
