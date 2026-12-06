@@ -15,10 +15,13 @@
 
 #pragma once
 #include <algorithm>
+#include <atomic>
+#include <random>
 #include <vector>
 #include <map>
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/float64.hpp>
 #include "oxebots_interfaces/msg/ball_position.hpp"
 #include "oxebots_interfaces/msg/game_data.hpp"
 #include "oxebots_interfaces/msg/robot_game_data.hpp"
@@ -37,6 +40,7 @@ private:
   // Subscrições (Bridge A-TEAM)
   rclcpp::Subscription<ssl_league_msgs::msg::VisionWrapper>::SharedPtr vision_sub_;
   rclcpp::Subscription<ssl_league_msgs::msg::Referee>::SharedPtr referee_sub_;
+  rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr noise_sigma_sub_;
 
   // Publicadores (Mantidos para a Estratégia Oxebots)
   rclcpp::Publisher<oxebots_interfaces::msg::GameData>::SharedPtr game_publisher;
@@ -92,4 +96,8 @@ private:
   // Janela temporal (ms) para fusão multi-câmera entre frames quase simultâneos (~60 Hz):
   // dentro dessa janela, uma detecção de menor confiança não sobrescreve outra de maior confiança.
   double multi_camera_window_ms_;
+
+  // Injeção opcional de ruído gaussiano N(0, sigma^2) em mm para benchmark de percepção (E2)
+  std::atomic<double> perception_noise_sigma_mm_{0.0};
+  std::mt19937 noise_rng_{42u};
 };

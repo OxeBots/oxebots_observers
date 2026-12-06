@@ -14,6 +14,7 @@ find_package(rclcpp REQUIRED)
 find_package(oxebots_interfaces REQUIRED)
 find_package(ssl_league_msgs REQUIRED) # Necessário para ler do bridge
 find_package(nav_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(tf2 REQUIRED)
@@ -28,6 +29,7 @@ ament_target_dependencies(game_observer_node
   oxebots_interfaces 
   ssl_league_msgs 
   nav_msgs 
+  std_msgs
   tf2 
   tf2_geometry_msgs
 )
@@ -61,6 +63,7 @@ if(BUILD_TESTING)
     oxebots_interfaces
     ssl_league_msgs
     nav_msgs
+    std_msgs
     tf2
     tf2_geometry_msgs
   )

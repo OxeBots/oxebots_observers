@@ -25,6 +25,8 @@ GameObserverNode::GameObserverNode(const rclcpp::NodeOptions & options)
   this->declare_parameter("robot_expiration_ms", 500.0);
   this->declare_parameter("ball_expiration_ms", 500.0);
   this->declare_parameter("multi_camera_window_ms", 8.0);
+  this->declare_parameter("perception_noise_sigma_mm", 0.0);
+  this->declare_parameter("perception_noise_seed", 42);
 
   is_yellow_team = this->get_parameter("is_yellow_team").as_bool();
   invert_sides = this->get_parameter("invert_sides").as_bool();
@@ -34,6 +36,8 @@ GameObserverNode::GameObserverNode(const rclcpp::NodeOptions & options)
   robot_expiration_ms_ = this->get_parameter("robot_expiration_ms").as_double();
   ball_expiration_ms_ = this->get_parameter("ball_expiration_ms").as_double();
   multi_camera_window_ms_ = this->get_parameter("multi_camera_window_ms").as_double();
+  perception_noise_sigma_mm_.store(std::max(0.0, this->get_parameter("perception_noise_sigma_mm").as_double()));
+  noise_rng_.seed(static_cast<uint32_t>(this->get_parameter("perception_noise_seed").as_int()));
 
   // Publicadores para a Estratégia Oxebots
   game_publisher = this->create_publisher<oxebots_interfaces::msg::GameData>(
@@ -59,6 +63,14 @@ GameObserverNode::GameObserverNode(const rclcpp::NodeOptions & options)
   referee_sub_ = this->create_subscription<ssl_league_msgs::msg::Referee>(
     get_parameter("referee_topic").as_string(), 10,
     std::bind(&GameObserverNode::referee_callback, this, std::placeholders::_1));
+
+  noise_sigma_sub_ = this->create_subscription<std_msgs::msg::Float64>(
+    "/benchmark/perception_noise_sigma_mm", 10,
+    [this](const std_msgs::msg::Float64::SharedPtr msg) {
+      if (msg && std::isfinite(msg->data)) {
+        perception_noise_sigma_mm_.store(std::max(0.0, msg->data));
+      }
+    });
 
   RCLCPP_INFO(this->get_logger(), "Game Observer Oxebots iniciado (Com suporte a Multi-Câmera e Juiz).");
 }
@@ -243,6 +255,13 @@ void GameObserverNode::vision_callback(const ssl_league_msgs::msg::VisionWrapper
         while (orientation < static_cast<float>(-M_PI)) orientation += static_cast<float>(2.0 * M_PI);
       }
 
+      const double sigma_mm = perception_noise_sigma_mm_.load();
+      if (sigma_mm > 0.0) {
+        std::normal_distribution<double> dist(0.0, sigma_mm);
+        x += static_cast<float>(dist(noise_rng_));
+        y += static_cast<float>(dist(noise_rng_));
+      }
+
       data.x = x;
       data.y = y;
       data.orientation = orientation;
@@ -275,6 +294,12 @@ void GameObserverNode::vision_callback(const ssl_league_msgs::msg::VisionWrapper
       if (invert_sides) {
         bx = -bx;
         by = -by;
+      }
+      const double sigma_mm = perception_noise_sigma_mm_.load();
+      if (sigma_mm > 0.0) {
+        std::normal_distribution<double> dist(0.0, sigma_mm);
+        bx += static_cast<float>(dist(noise_rng_));
+        by += static_cast<float>(dist(noise_rng_));
       }
       ball_data.x = bx;
       ball_data.y = by;
