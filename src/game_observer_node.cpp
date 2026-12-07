@@ -37,7 +37,11 @@ GameObserverNode::GameObserverNode(const rclcpp::NodeOptions & options)
   ball_expiration_ms_ = this->get_parameter("ball_expiration_ms").as_double();
   multi_camera_window_ms_ = this->get_parameter("multi_camera_window_ms").as_double();
   perception_noise_sigma_mm_.store(std::max(0.0, this->get_parameter("perception_noise_sigma_mm").as_double()));
-  noise_rng_.seed(static_cast<uint32_t>(this->get_parameter("perception_noise_seed").as_int()));
+  const auto noise_seed = static_cast<uint32_t>(this->get_parameter("perception_noise_seed").as_int());
+  {
+    std::lock_guard<std::mutex> lock(noise_rng_mutex_);
+    noise_rng_.seed(noise_seed);
+  }
 
   // Publicadores para a Estratégia Oxebots
   game_publisher = this->create_publisher<oxebots_interfaces::msg::GameData>(
@@ -72,7 +76,10 @@ GameObserverNode::GameObserverNode(const rclcpp::NodeOptions & options)
       }
     });
 
-  RCLCPP_INFO(this->get_logger(), "Game Observer Oxebots iniciado (Com suporte a Multi-Câmera e Juiz).");
+  RCLCPP_INFO(
+    this->get_logger(),
+    "Game Observer Oxebots iniciado (Multi-Câmera e Juiz | noise_sigma_mm=%.2f, noise_seed=%u).",
+    perception_noise_sigma_mm_.load(), noise_seed);
 }
 
 GameObserverNode::~GameObserverNode() {}
@@ -257,6 +264,7 @@ void GameObserverNode::vision_callback(const ssl_league_msgs::msg::VisionWrapper
 
       const double sigma_mm = perception_noise_sigma_mm_.load();
       if (sigma_mm > 0.0) {
+        std::lock_guard<std::mutex> lock(noise_rng_mutex_);
         std::normal_distribution<double> dist(0.0, sigma_mm);
         x += static_cast<float>(dist(noise_rng_));
         y += static_cast<float>(dist(noise_rng_));
@@ -297,6 +305,7 @@ void GameObserverNode::vision_callback(const ssl_league_msgs::msg::VisionWrapper
       }
       const double sigma_mm = perception_noise_sigma_mm_.load();
       if (sigma_mm > 0.0) {
+        std::lock_guard<std::mutex> lock(noise_rng_mutex_);
         std::normal_distribution<double> dist(0.0, sigma_mm);
         bx += static_cast<float>(dist(noise_rng_));
         by += static_cast<float>(dist(noise_rng_));

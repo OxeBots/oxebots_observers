@@ -16,6 +16,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <random>
 #include <vector>
 #include <map>
@@ -97,7 +98,9 @@ private:
   // dentro dessa janela, uma detecção de menor confiança não sobrescreve outra de maior confiança.
   double multi_camera_window_ms_;
 
-  // Injeção opcional de ruído gaussiano N(0, sigma^2) em mm para benchmark de percepção (E2)
+  // Injeção opcional de ruído gaussiano N(0, sigma^2) em mm para benchmark de percepção (E2).
+  // Protegido por mutex para segurança caso o nó seja hospedado em executor multi-thread.
   std::atomic<double> perception_noise_sigma_mm_{0.0};
+  std::mutex noise_rng_mutex_;
   std::mt19937 noise_rng_{42u};
 };
